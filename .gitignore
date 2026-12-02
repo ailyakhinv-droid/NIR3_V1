@@ -1,0 +1,32 @@
+# Virtual Environment
+.venv/
+venv/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Data & confidential example works
+[Ee]xample/
+[Ee]xamples/
+data/[Ee]xample/
+data/[Ee]xamples/
+
+# Jupyter Checkpoints
+.ipynb_checkpoints/
+
+# Training logs & workspace scratch
+catboost_info/
+.zcode/
+scratch/
+
+# Large raw external datasets (>50 MB)
+data/data_sme_153_filtered_region_*.xlsx

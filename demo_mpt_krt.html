@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>НИР: Моделирование функций коммерческих помещений и потенциала МПТ в проектах КРТ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', -apple-system, sans-serif; }
+    .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08); }
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.72; transform: scale(0.98); }
+    }
+    .pulse-running { animation: pulse-subtle 1.2s infinite ease-in-out; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- ШАПКА -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center space-x-3.5">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-lg shadow-md">
+          КРТ
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">НИР • Живой аналитический движок</span>
+            <span class="text-xs text-slate-400">CatBoost + FP-Growth + BIM + МПТ</span>
+          </div>
+          <h1 class="text-sm sm:text-base font-bold text-slate-900 leading-tight">
+            Апробация метода моделирования функций коммерческих помещений и потенциала рабочих мест в КРТ
+          </h1>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2.5">
+        <button id="main-run-btn" onclick="runCompleteCalculation(currentDataset, true)" class="px-4 py-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer">
+          <svg class="w-4 h-4 text-emerald-200" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+          <span id="main-run-text">▶ Пересчитать модель</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- СТАТУС И KPI -->
+  <section class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white py-5 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+      <div id="status-banner" class="bg-white/10 backdrop-blur rounded-xl px-4 py-3 border border-white/15 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center space-x-3">
+          <span id="status-icon" class="w-3.5 h-3.5 rounded-full bg-amber-400 inline-block pulse-running shadow"></span>
+          <div>
+            <div id="status-title" class="text-sm font-bold text-white">Инициализация реального конвейера...</div>
+            <div id="status-desc" class="text-xs text-indigo-200">Подключение к Python-движку vkr_mpt_commercial_engine.py</div>
+          </div>
+        </div>
+        <div id="progress-box" class="hidden items-center gap-3">
+          <span id="progress-percent" class="text-xs font-bold text-emerald-300 font-mono">0%</span>
+          <div class="w-36 bg-slate-700 rounded-full h-2 overflow-hidden">
+            <div id="progress-bar" class="bg-emerald-400 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 ГЛАВНЫЕ КАРТОЧКИ С ЧЕСТНЫМИ ЖИВЫМИ МЕТРИКАМИ -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-1">
+        <div class="bg-white/5 rounded-xl p-4 border border-white/10">
+          <div class="text-xs text-indigo-200">Эмпирическая база (лоты):</div>
+          <div class="text-2xl font-bold mt-1 text-white" id="stat-lots">—</div>
+          <div class="text-[11px] text-slate-300 mt-0.5" id="stat-lots-desc">Загрузка реестра...</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-4 border border-white/10">
+          <div class="text-xs text-indigo-200">Честный 5-Fold CV (CatBoost):</div>
+          <div class="text-2xl font-bold mt-1 text-emerald-300" id="stat-acc">—</div>
+          <div class="text-[11px] text-emerald-200 mt-0.5" id="stat-acc-desc">—</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-4 border border-white/10">
+          <div class="text-xs text-indigo-200">Прогноз МПТ в BIM (20 лотов):</div>
+          <div class="text-2xl font-bold mt-1 text-amber-300" id="stat-jobs">—</div>
+          <div class="text-[11px] text-amber-200 mt-0.5" id="stat-jobs-desc">—</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-4 border border-white/10">
+          <div class="text-xs text-indigo-200">Эффект метода (A/B по домам):</div>
+          <div class="text-2xl font-bold mt-1 text-cyan-300" id="stat-ab">Cosine +36%</div>
+          <div class="text-[11px] text-cyan-200 mt-0.5" id="stat-ab-desc">p = 0.0047 • Entropy 2.17 vs 2.30</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ОСНОВНАЯ ПАНЕЛЬ -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-5">
+
+    <!-- ВЫБОР ИСТОЧНИКА ДАННЫХ -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Активный источник:</span>
+          <span class="text-xs font-bold text-blue-700 ml-1.5" id="current-data-name">РЕЕСТР_ДЛЯ_ОБХОДА_АРЕНДАТОРЫ_АКАДЕМ.xlsx</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="changeDataset('reestr_obkhod')" id="btn-ds-1" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white shadow-sm border border-blue-600 transition cursor-pointer">
+            1. Реестр Академического (311 лотов)
+          </button>
+          <button onclick="changeDataset('reestr_v2')" id="btn-ds-2" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition cursor-pointer">
+            2. Расширенный реестр v2 (40 полей)
+          </button>
+          <button onclick="changeDataset('bim_model')" id="btn-ds-3" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition cursor-pointer">
+            3. Фокус на BIM-модель (20 лотов)
+          </button>
+          <button onclick="document.getElementById('custom-file-input').click()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-300 transition flex items-center gap-1 cursor-pointer">
+            <span>+ Загрузить свой .xlsx</span>
+          </button>
+          <input type="file" id="custom-file-input" accept=".xlsx,.xls" class="hidden" onchange="handleFileUpload(event)">
+        </div>
+      </div>
+    </div>
+
+    <!-- НАВИГАЦИЯ ПО 6 ВКЛАДКАМ -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-1.5">
+      <nav class="grid grid-cols-2 sm:grid-cols-6 gap-1.5 text-xs">
+        <button onclick="showStep(1)" id="tab-1" class="step-tab py-2.5 px-3 rounded-lg border text-left font-bold bg-blue-600 text-white border-blue-600 transition flex items-center justify-between">
+          <span>1. Признаки и ML</span><span id="check-1">⏳</span>
+        </button>
+        <button onclick="showStep(2)" id="tab-2" class="step-tab py-2.5 px-3 rounded-lg border text-left font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200 transition flex items-center justify-between">
+          <span>2. FP-Growth и квоты</span><span id="check-2">⏳</span>
+        </button>
+        <button onclick="showStep(3)" id="tab-3" class="step-tab py-2.5 px-3 rounded-lg border text-left font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200 transition flex items-center justify-between">
+          <span>3. BIM-фильтр и пороги</span><span id="check-3">⏳</span>
+        </button>
+        <button onclick="showStep(4)" id="tab-4" class="step-tab py-2.5 px-3 rounded-lg border text-left font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200 transition flex items-center justify-between">
+          <span>4. Расчет МПТ</span><span id="check-4">⏳</span>
+        </button>
+        <button onclick="showStep(5)" id="tab-5" class="step-tab py-2.5 px-3 rounded-lg border text-left font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200 transition flex items-center justify-between">
+          <span>5. План 20 BIM-лотов</span><span id="check-5">⏳</span>
+        </button>
+        <button onclick="showStep(6)" id="tab-6" class="step-tab py-2.5 px-3 rounded-lg border text-left font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200 transition flex items-center justify-between">
+          <span>6. A/B-тест (Дома)</span><span id="check-6">📊</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- ==================== ШАГ 1: ПРИЗНАКИ И ML ==================== -->
+    <div id="step-content-1" class="step-pane space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Шаг 1: Обучение CatBoost vs Random Forest (5-Fold Stratified CV)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Честная оценка на реальных данных без синтетики: точность, Macro F1, калибровка LogLoss и вклад 8 текущих признаков.</p>
+          </div>
+          <button onclick="showStep(2)" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Дальше →</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                <div class="font-bold text-blue-900">CatBoost Classifier</div>
+                <div class="mt-1 text-slate-700" id="cb-metrics-box">Загрузка...</div>
+              </div>
+              <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                <div class="font-bold text-slate-800">Random Forest (Benchmark)</div>
+                <div class="mt-1 text-slate-700" id="rf-metrics-box">Загрузка...</div>
+              </div>
+            </div>
+            <h3 class="text-xs font-bold uppercase text-slate-400">Топ признаков модели CatBoost (в реальном времени):</h3>
+            <div id="fi-list" class="space-y-1.5 text-xs"></div>
+          </div>
+
+          <div class="h-64 bg-slate-50 rounded-xl p-3 border border-slate-100 flex flex-col justify-center">
+            <canvas id="chart-step-1"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ШАГ 2: FP-GROWTH ==================== -->
+    <div id="step-content-2" class="step-pane hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Шаг 2: Двухуровневый FP-Growth и квотирование (Q75)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Уровень 1 — синергия категорий в одном здании; Уровень 2 — правила субаренды Shop-in-Shop (с авто-переключением при росте базы).</p>
+          </div>
+          <button onclick="showStep(3)" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Дальше →</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
+            <div class="text-emerald-800 font-semibold">Уровень 1 (Здания):</div>
+            <div class="text-lg font-extrabold text-emerald-700 mt-0.5" id="fp-bld-count">—</div>
+          </div>
+          <div class="p-3 bg-purple-50 border border-purple-200 rounded-lg">
+            <div class="text-purple-800 font-semibold">Уровень 2 (Субаренда Shop-in-Shop):</div>
+            <div class="text-sm font-bold text-purple-700 mt-1" id="fp-sub-mode">—</div>
+          </div>
+          <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+            <div class="text-blue-800 font-semibold">Квотирование среды:</div>
+            <div class="text-xs text-blue-900 mt-1">Q75 по зданиям + запрет дублей в одном корпусе</div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 uppercase text-[11px]">
+                <th class="p-2.5 border-b">Если в здании уже есть (Антецедент)</th>
+                <th class="p-2.5 border-b">Усиливает размещение (Следствие)</th>
+                <th class="p-2.5 border-b text-right">Support</th>
+                <th class="p-2.5 border-b text-right">Confidence</th>
+                <th class="p-2.5 border-b text-right">Lift (Синергия)</th>
+              </tr>
+            </thead>
+            <tbody id="fp-rules-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ШАГ 3: BIM-ФИЛЬТР И ПОРОГИ ==================== -->
+    <div id="step-content-3" class="step-pane hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Шаг 3: Data-driven BIM-фильтрация и пороги субаренды</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Никаких жестких констант в коде: физические пороги (Q05) и площади субаренды вычисляются напрямую из эмпирических данных + проверка ОКВЭД_Кандидаты.</p>
+          </div>
+          <button onclick="showStep(4)" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Дальше →</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div class="p-4 bg-purple-50 border border-purple-200 rounded-xl space-y-1.5">
+            <div class="font-bold text-purple-900">Пороги субаренды (вычислены из фактов субаренды в реестре):</div>
+            <div id="sublease-thresholds-box" class="text-purple-800">Загрузка...</div>
+          </div>
+          <div class="p-4 bg-blue-50 border border-blue-200 rounded-xl space-y-1.5">
+            <div class="font-bold text-blue-900">Нормативно-топологический фильтр BIM:</div>
+            <div class="text-blue-800">Проверка матрицы <b>ОКВЭД_Кандидаты</b> из BIM-таблицы + Q05 минимальной высоты и площади + требование 2-го входа/витрин.</div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 uppercase text-[11px]">
+                <th class="p-2 border-b">Категория (по данным)</th>
+                <th class="p-2 border-b text-right">Мин. высота (Q05)</th>
+                <th class="p-2 border-b text-right">Мин. площадь (Q05)</th>
+                <th class="p-2 border-b text-center">Нужен 2-й вход (>=75%)</th>
+                <th class="p-2 border-b text-center">Нужны витрины (>=90%)</th>
+              </tr>
+            </thead>
+            <tbody id="bim-constraints-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ШАГ 4: РАСЧЕТ МПТ ==================== -->
+    <div id="step-content-4" class="step-pane hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Шаг 4: Потенциал рабочих мест (МПТ) — сравнение с ППТ и фактом района</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Сравнение прогноза по 20 BIM-лотам с укрупненным нормативом ППТ (20 м²/место) и натурной плотностью Академического.</p>
+          </div>
+          <button onclick="showStep(5)" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Дальше →</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-center">
+          <div class="space-y-3 text-xs">
+            <div class="p-3 bg-slate-100 rounded-lg">
+              <div class="text-slate-500 font-semibold">Укрупненный норматив ППТ (~20 м² / 1 место):</div>
+              <div class="text-lg font-bold text-slate-700 mt-0.5" id="step4-ppt">—</div>
+            </div>
+            <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+              <div class="text-blue-800 font-semibold">Фактическая плотность в Академическом (натурный обход):</div>
+              <div class="text-lg font-bold text-blue-700 mt-0.5" id="step4-district">—</div>
+            </div>
+            <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
+              <div class="text-emerald-800 font-semibold">Прогноз нашего метода по 20 BIM-лотам (якорь + субаренда):</div>
+              <div class="text-2xl font-black text-emerald-600 mt-0.5" id="step4-jobs">—</div>
+            </div>
+          </div>
+
+          <div class="h-60 bg-slate-50 rounded-xl p-3 border border-slate-100 flex flex-col justify-center">
+            <canvas id="chart-step-4"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ШАГ 5: 20 BIM-ЛОТОВ ==================== -->
+    <div id="step-content-5" class="step-pane hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Шаг 5: Распределение 20 лотов BIM-модели (с GlobalId и синергией)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Реальные вычисления из output/vkr_bim_symbiosis_assigned.xlsx</p>
+          </div>
+          <select id="filter-corpus" onchange="renderLotsCards()" class="px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-slate-50 font-semibold text-slate-700">
+            <option value="all">Все корпуса (20 лотов)</option>
+            <option value="1">Корпус 1</option>
+            <option value="2">Корпус 2</option>
+            <option value="3">Корпус 3</option>
+            <option value="4">Корпус 4</option>
+            <option value="5">Корпус 5</option>
+            <option value="6">Корпус 6</option>
+          </select>
+        </div>
+
+        <div id="lots-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+      </div>
+    </div>
+
+    <!-- ==================== ШАГ 6: A/B-ТЕСТ ПО ЗДАНИЯМ ==================== -->
+    <div id="step-content-6" class="step-pane hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">A/B-тест №1: GroupKFold по реальным зданиям Академического</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Вариант A (чистый CatBoost без ограничений) vs Вариант B (Наш метод: BIM-фильтр + квоты Q75 + FP-Growth + Shop-in-Shop).</p>
+          </div>
+          <button id="ab-run-btn" onclick="runLiveABTest()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-sm transition cursor-pointer">
+            ▶ Запустить живой A/B-тест (~45 сек)
+          </button>
+        </div>
+
+        <div id="ab-summary-cards" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"></div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 uppercase text-[11px]">
+                <th class="p-2 border-b">Здание</th>
+                <th class="p-2 border-b text-right">Лотов</th>
+                <th class="p-2 border-b text-right">МПТ Факт</th>
+                <th class="p-2 border-b text-right">МПТ (A)</th>
+                <th class="p-2 border-b text-right">МПТ (B)</th>
+                <th class="p-2 border-b text-right">Cosine (A → B)</th>
+                <th class="p-2 border-b text-right">Entropy (Факт / A / B)</th>
+              </tr>
+            </thead>
+            <tbody id="ab-buildings-body" class="divide-y divide-slate-100">
+              <tr><td colspan="7" class="p-4 text-center text-slate-400">Нажмите «Запустить живой A/B-тест», чтобы выполнить кросс-валидацию по целым зданиям.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ЖУРНАЛ РАБОТЫ -->
+    <div class="bg-slate-900 rounded-xl p-4 border border-slate-800 text-xs shadow-inner">
+      <div class="flex items-center justify-between text-slate-400 border-b border-slate-800 pb-2 mb-2 font-mono">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+          <span>Журнал выполнения движка (Python stdout в реальном времени):</span>
+        </div>
+        <span class="text-[11px] text-slate-500">vkr_mpt_commercial_engine.py</span>
+      </div>
+      <div id="log-box" class="space-y-1 font-mono text-[11px] max-h-52 overflow-y-auto leading-relaxed pr-2"></div>
+    </div>
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
+    НИР «Апробация метода моделирования функций коммерческих помещений и потенциала рабочих мест в проектах КРТ» • Живой прототип
+  </footer>
+
+  <script>
+    let currentDataset = 'reestr_obkhod';
+    let lastData = null;
+    let c1 = null, c4 = null;
+
+    function writeLog(text, colorClass = "text-slate-200") {
+      const box = document.getElementById('log-box');
+      const div = document.createElement('div');
+      div.className = colorClass;
+      div.innerText = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setStatus(title, desc, type = "normal") {
+      const banner = document.getElementById('status-banner');
+      const icon = document.getElementById('status-icon');
+      document.getElementById('status-title').innerText = title;
+      document.getElementById('status-desc').innerText = desc;
+      if (type === "running") {
+        icon.className = "w-3.5 h-3.5 rounded-full bg-amber-400 inline-block pulse-running shadow";
+        banner.className = "bg-amber-950/40 backdrop-blur rounded-xl px-4 py-3 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3";
+      } else if (type === "success") {
+        icon.className = "w-3.5 h-3.5 rounded-full bg-emerald-400 inline-block shadow";
+        banner.className = "bg-emerald-950/40 backdrop-blur rounded-xl px-4 py-3 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3";
+      } else {
+        icon.className = "w-3.5 h-3.5 rounded-full bg-blue-400 inline-block shadow";
+        banner.className = "bg-white/10 backdrop-blur rounded-xl px-4 py-3 border border-white/15 flex flex-wrap items-center justify-between gap-3";
+      }
+    }
+
+    function updateProgressBar(pct) {
+      const pBox = document.getElementById('progress-box');
+      document.getElementById('progress-percent').innerText = pct + '%';
+      document.getElementById('progress-bar').style.width = pct + '%';
+      pBox.classList.remove('hidden'); pBox.classList.add('flex');
+      if (pct >= 100) {
+        setTimeout(() => { pBox.classList.add('hidden'); pBox.classList.remove('flex'); }, 1200);
+      }
+    }
+
+    function changeDataset(name) {
+      currentDataset = name;
+      ['btn-ds-1', 'btn-ds-2', 'btn-ds-3'].forEach(id => {
+        document.getElementById(id).className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition cursor-pointer';
+      });
+      const activeId = name === 'reestr_obkhod' ? 'btn-ds-1' : (name === 'reestr_v2' ? 'btn-ds-2' : 'btn-ds-3');
+      document.getElementById(activeId).className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white shadow-sm border border-blue-600 transition cursor-pointer';
+      runCompleteCalculation(name, false);
+    }
+
+    function handleFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const b64 = e.target.result.split(',')[1];
+        setStatus("Загрузка и расчёт пользовательского файла...", file.name, "running");
+        updateProgressBar(30);
+        writeLog(`\n>>> Загрузка пользовательского файла: ${file.name}`, "text-cyan-300 font-bold");
+        try {
+          const resp = await fetch('/api/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, file_b64: b64 })
+          });
+          const data = await resp.json();
+          updateProgressBar(100);
+          if (data.success) {
+            applyPipelineResponse(data);
+          } else {
+            setStatus("Ошибка обработки файла", data.error || "Проверьте структуру листов", "normal");
+            writeLog("Ошибка: " + (data.error || "неизвестно"), "text-red-400");
+          }
+        } catch (err) {
+          updateProgressBar(100);
+          writeLog("Ошибка соединения с сервером: " + err, "text-red-400");
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function runCompleteCalculation(dsName = currentDataset, force = false) {
+      const btn = document.getElementById('main-run-btn');
+      const btnText = document.getElementById('main-run-text');
+      btn.disabled = true;
+      btnText.innerText = "Выполняется расчёт...";
+      setStatus("Выполняется реальный расчёт модели...", `Источник: ${dsName}`, "running");
+      updateProgressBar(25);
+
+      try {
+        const resp = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset: dsName, force: force })
+        });
+        updateProgressBar(75);
+        const data = await resp.json();
+        updateProgressBar(100);
+        if (data.success) {
+          applyPipelineResponse(data);
+        } else {
+          setStatus("Ошибка расчёта", data.error || "Проверьте лог", "normal");
+          writeLog("Ошибка: " + (data.error || "unknown"), "text-red-400");
+        }
+      } catch (err) {
+        updateProgressBar(100);
+        setStatus("Сервер недоступен", "Запустите python server.py в папке проекта", "normal");
+        writeLog("Ошибка: не удалось подключиться к /api/run (" + err + ")", "text-red-400");
+      } finally {
+        btn.disabled = false;
+        btnText.innerText = "▶ Пересчитать модель";
+      }
+    }
+
+    function applyPipelineResponse(data) {
+      lastData = data;
+      document.getElementById('current-data-name').innerText = data.dataset_label;
+
+      // 4 KPI
+      document.getElementById('stat-lots').innerText = `${data.total_rows} лотов`;
+      document.getElementById('stat-lots-desc').innerText = `Занято: ${data.occupied_count} • Вакантно: ${data.vacant_count} (${data.vacant_pct}%)`;
+      document.getElementById('stat-acc').innerText = `Top-1: ${data.acc}`;
+      document.getElementById('stat-acc-desc').innerText = data.acc_diff;
+      document.getElementById('stat-jobs').innerText = `${data.mpt_nir} мест`;
+      document.getElementById('stat-jobs-desc').innerText = `${data.bim_density} мест/1000 м² • ${data.bim_unique_cats} катег.`;
+
+      // Шаг 1
+      document.getElementById('cb-metrics-box').innerHTML =
+        `Accuracy: <b>${data.acc}</b> | Top-3: <b>${data.top3}</b><br>Macro F1: <b>${data.macro_f1}</b> | LogLoss: <b>${data.logloss}</b>`;
+      document.getElementById('rf-metrics-box').innerHTML =
+        `Accuracy: <b>${data.rf_acc}</b><br>Macro F1: <b>${data.rf_macro_f1}</b> | LogLoss: <b>${data.rf_logloss}</b>`;
+
+      const fiBox = document.getElementById('fi-list');
+      fiBox.innerHTML = '';
+      data.shap_labels.forEach((lbl, idx) => {
+        const val = data.shap_factors[idx];
+        fiBox.innerHTML += `
+          <div class="p-2 bg-slate-50 rounded-lg border border-slate-100 flex justify-between items-center">
+            <span class="font-semibold text-slate-800">${idx + 1}. ${lbl}</span>
+            <span class="font-bold text-blue-600">${val}%</span>
+          </div>`;
+      });
+      renderChart1(data.shap_labels, data.shap_factors);
+
+      // Шаг 2: FP-Growth
+      document.getElementById('fp-bld-count').innerText = `${data.fp_building_rules_count} правил`;
+      document.getElementById('fp-sub-mode').innerText = data.fp_sublease_mode;
+      const fpBody = document.getElementById('fp-rules-body');
+      fpBody.innerHTML = '';
+      data.fp_rules.forEach(r => {
+        fpBody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2 font-medium text-slate-800">${r.antecedent}</td>
+            <td class="p-2 font-semibold text-emerald-700">${r.consequent}</td>
+            <td class="p-2 text-right font-mono">${r.support}</td>
+            <td class="p-2 text-right font-mono">${r.confidence}%</td>
+            <td class="p-2 text-right font-bold text-indigo-700 font-mono">${r.lift}</td>
+          </tr>`;
+      });
+
+      // Шаг 3: BIM-пороги
+      const st = data.sublease_thresholds;
+      document.getElementById('sublease-thresholds-box').innerHTML =
+        `Субаренда 1: общая площадь лота <b>>= ${st.sub1_min_s} м²</b> (островок ${st.sub1_unit} м²)<br>` +
+        `Субаренда 2: общая площадь лота <b>>= ${st.sub2_min_s} м²</b> (островок ${st.sub2_unit} м²)`;
+
+      const bcBody = document.getElementById('bim-constraints-body');
+      bcBody.innerHTML = '';
+      data.bim_constraints.forEach(c => {
+        bcBody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2 font-semibold text-slate-800">${c.category}</td>
+            <td class="p-2 text-right font-mono">${c.min_h} м</td>
+            <td class="p-2 text-right font-mono">${c.min_s} м²</td>
+            <td class="p-2 text-center">${c.need_2nd_door ? 'Да' : 'Нет'}</td>
+            <td class="p-2 text-center">${c.need_vitrina ? 'Да' : 'Нет'}</td>
+          </tr>`;
+      });
+
+      // Шаг 4: МПТ
+      document.getElementById('step4-ppt').innerText = `${data.mpt_ppt} рабочих мест (50.0 мест / 1000 м²)`;
+      document.getElementById('step4-district').innerText = `${data.district_mpt} мест по району (${data.district_density} мест / 1000 м²)`;
+      document.getElementById('step4-jobs').innerText = `${data.mpt_nir} рабочих мест (${data.bim_density} мест / 1000 м², ${data.delta_pct} к ППТ)`;
+      renderChart4(data.mpt_ppt, data.district_density * (data.bim_area / 1000), data.mpt_nir);
+
+      // Шаг 5: Карточки 20 BIM-лотов
+      renderLotsCards();
+
+      // Логи и галочки
+      for (let i = 1; i <= 5; i++) document.getElementById(`check-${i}`).innerText = "✅";
+      document.getElementById('log-box').innerHTML = '';
+      data.logs.forEach(l => writeLog(l, l.includes('⚠️') ? "text-amber-300" : "text-emerald-300"));
+      setStatus(`✅ Модель выполнена за ${data.time} сек`, `${data.dataset_label} • ${data.ml_samples} прецедентов, ${data.ml_classes} классов`, "success");
+    }
+
+    function renderLotsCards() {
+      if (!lastData || !lastData.lots) return;
+      const grid = document.getElementById('lots-grid');
+      const corpusFilter = document.getElementById('filter-corpus').value;
+      grid.innerHTML = '';
+      const filtered = corpusFilter === 'all' ? lastData.lots : lastData.lots.filter(l => String(l.corp) === corpusFilter);
+
+      filtered.forEach(lot => {
+        const card = document.createElement('div');
+        card.className = 'card-hover bg-white border border-slate-200 rounded-xl p-4 shadow-sm transition flex flex-col justify-between';
+        let badge = 'bg-blue-100 text-blue-800';
+        if (lot.business.includes('Супермаркет')) badge = 'bg-amber-100 text-amber-800';
+        else if (lot.business.includes('Аптека')) badge = 'bg-emerald-100 text-emerald-800';
+        else if (lot.business.includes('ПВЗ')) badge = 'bg-purple-100 text-purple-800';
+        else if (lot.business.includes('Салон')) badge = 'bg-pink-100 text-pink-800';
+
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between text-xs gap-1">
+              <span class="font-bold text-slate-900">${lot.id} (Корп. ${lot.corp})</span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${badge}">${lot.business}</span>
+            </div>
+            <div class="text-[10px] font-mono text-slate-400 mt-0.5">IFC: ${lot.global_id}</div>
+            <div class="mt-2 text-xs text-slate-600 flex justify-between">
+              <span>Площадь: <b>${lot.area} м²</b></span>
+              <span>Высота: <b>${lot.h} м</b></span>
+            </div>
+            <div class="mt-1 text-[11px] text-slate-500 flex justify-between">
+              <span>ML: <b>${lot.conf}</b></span>
+              <span>Lift: <b>${lot.lift}</b></span>
+            </div>
+          </div>
+          <div class="mt-2.5 pt-2 border-t border-slate-100 text-xs space-y-1">
+            <div class="text-[11px] text-purple-700 font-medium">${lot.sub}</div>
+            <div class="text-[10px] text-slate-400">${lot.status}</div>
+            <div class="pt-1 flex justify-between items-center border-t border-slate-100">
+              <span class="text-xs text-slate-700 font-semibold">Рабочих мест:</span>
+              <span class="text-base font-extrabold text-emerald-600">${lot.jobs}</span>
+            </div>
+          </div>`;
+        grid.appendChild(card);
+      });
+    }
+
+    async function loadCachedAB() {
+      try {
+        const resp = await fetch('/api/ab_cached');
+        const data = await resp.json();
+        if (data.success) renderABResults(data);
+      } catch (e) {}
+    }
+
+    async function runLiveABTest() {
+      const btn = document.getElementById('ab-run-btn');
+      btn.disabled = true;
+      btn.innerText = "Выполняется GroupKFold...";
+      setStatus("Запущен живой A/B-тест по зданиям...", "Скрываем целые здания (6-Fold GroupKFold), оцениваем Cosine, Entropy и MAE МПТ", "running");
+      try {
+        const resp = await fetch('/api/run_ab', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset: currentDataset })
+        });
+        const data = await resp.json();
+        if (data.success) {
+          renderABResults(data);
+          setStatus(`✅ A/B-тест завершён за ${data.time} сек`, `Проверено ${data.n_buildings} зданий (${data.n_lots} лотов)`, "success");
+        } else {
+          setStatus("Ошибка A/B-теста", data.error || "Проверьте данные", "normal");
+        }
+      } catch (err) {
+        setStatus("Ошибка A/B-теста", String(err), "normal");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "▶ Перезапустить A/B-тест";
+      }
+    }
+
+    function renderABResults(ab) {
+      document.getElementById('check-6').innerText = "✅";
+      const cosGain = ab.cosine_a > 0 ? Math.round(((ab.cosine_b - ab.cosine_a) / ab.cosine_a) * 100) : 0;
+      document.getElementById('stat-ab').innerText = `Cosine ${cosGain >= 0 ? '+' : ''}${cosGain}%`;
+      document.getElementById('stat-ab-desc').innerText = `p=${ab.p_cosine} • Entropy ${ab.entropy_b} vs ${ab.entropy_fact}`;
+
+      document.getElementById('ab-summary-cards').innerHTML = `
+        <div class="p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
+          <div class="text-indigo-800 font-semibold">Сходство профиля (Cosine)</div>
+          <div class="text-lg font-extrabold text-indigo-700 mt-0.5">${ab.cosine_a} → ${ab.cosine_b}</div>
+          <div class="text-[11px] text-indigo-600">Wilcoxon p = ${ab.p_cosine}</div>
+        </div>
+        <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
+          <div class="text-emerald-800 font-semibold">Разнообразие (Entropy)</div>
+          <div class="text-lg font-extrabold text-emerald-700 mt-0.5">A: ${ab.entropy_a} | B: ${ab.entropy_b}</div>
+          <div class="text-[11px] text-emerald-600">Факт города: ${ab.entropy_fact} (p=${ab.p_entropy})</div>
+        </div>
+        <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <div class="text-blue-800 font-semibold">Попадание функций</div>
+          <div class="text-lg font-extrabold text-blue-700 mt-0.5">Top-3: ${ab.top3}%</div>
+          <div class="text-[11px] text-blue-600">Top-1: A=${ab.top1_a}% | B=${ab.top1_b}%</div>
+        </div>
+        <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+          <div class="text-amber-800 font-semibold">Ошибка МПТ на дом (MAE)</div>
+          <div class="text-lg font-extrabold text-amber-700 mt-0.5">A: ${ab.mae_a} | B: ${ab.mae_b}</div>
+          <div class="text-[11px] text-amber-700">Сумма: Факт ${ab.mpt_sum_fact} vs B ${ab.mpt_sum_b}</div>
+        </div>`;
+
+      const tbody = document.getElementById('ab-buildings-body');
+      tbody.innerHTML = '';
+      ab.top_buildings.forEach(b => {
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2 font-medium text-slate-800">${b.building}</td>
+            <td class="p-2 text-right font-mono">${b.lots}</td>
+            <td class="p-2 text-right font-mono">${b.mpt_fact}</td>
+            <td class="p-2 text-right font-mono text-slate-500">${b.mpt_a}</td>
+            <td class="p-2 text-right font-mono font-bold text-emerald-700">${b.mpt_b}</td>
+            <td class="p-2 text-right font-mono">${b.cosine_a} → <b class="text-indigo-700">${b.cosine_b}</b></td>
+            <td class="p-2 text-right font-mono">${b.entropy_fact} / ${b.entropy_a} / <b class="text-emerald-700">${b.entropy_b}</b></td>
+          </tr>`;
+      });
+    }
+
+    function showStep(num) {
+      document.querySelectorAll('.step-pane').forEach(p => p.classList.add('hidden'));
+      document.querySelectorAll('.step-tab').forEach(t => {
+        t.className = 'step-tab py-2.5 px-3 rounded-lg border text-left font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200 transition flex items-center justify-between';
+      });
+      document.getElementById(`step-content-${num}`).classList.remove('hidden');
+      document.getElementById(`tab-${num}`).className = 'step-tab py-2.5 px-3 rounded-lg border text-left font-bold bg-blue-600 text-white border-blue-600 transition flex items-center justify-between';
+    }
+
+    function renderChart1(labels, vals) {
+      const ctx = document.getElementById('chart-step-1').getContext('2d');
+      if (c1) {
+        c1.data.labels = labels;
+        c1.data.datasets[0].data = vals;
+        c1.update();
+        return;
+      }
+      c1 = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: labels, datasets: [{ label: 'Вклад (%)', data: vals, backgroundColor: '#3b82f6', borderRadius: 6 }] },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+
+    function renderChart4(ppt, districtScaled, nir) {
+      const ctx = document.getElementById('chart-step-4').getContext('2d');
+      const dVal = Math.round(districtScaled * 10) / 10;
+      if (c4) {
+        c4.data.datasets[0].data = [ppt, dVal, nir];
+        c4.update();
+        return;
+      }
+      c4 = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Норматив ППТ (20 м²/чел)', 'Факт Академического (масштабир.)', 'Прогноз метода (BIM + Субаренда)'],
+          datasets: [{ label: 'Рабочие места', data: [ppt, dVal, nir], backgroundColor: ['#94a3b8', '#3b82f6', '#10b981'], borderRadius: 8 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+    }
+
+    window.onload = function() {
+      loadCachedAB();
+      runCompleteCalculation('reestr_obkhod', false);
+    };
+  </script>
+</body>
+</html>
